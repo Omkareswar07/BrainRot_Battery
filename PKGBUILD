@@ -1,4 +1,4 @@
-# Maintainer: Your Name <your.email@example.com>
+# Maintainer: Eswar & Shyam <packagesaur@gmail.com>
 pkgname=BrainRot_Battery
 pkgver=1.0.0
 pkgrel=1

@@ -4,7 +4,7 @@ version = "2.0.0"
 edition = "2021"
 description = "Advanced battery monitoring tool with accurate time estimation"
 license = "MIT"
-repository = "https://github.com/username/batfi"
+repository = "https://github.com/Omkareswar07/BrainRot_Battery"
 keywords = ["battery", "monitoring", "power", "linux"]
 categories = ["command-line-utilities"]
 

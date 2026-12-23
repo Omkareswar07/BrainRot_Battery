@@ -17,7 +17,7 @@ fn celsius_to_fahrenheit(celsius: f64) -> f64 {
 /// Generate Pac-Man cat animation based on elapsed time
 fn generate_pacman_cat_animation(elapsed_secs: u64) -> String {
     // Calculate dots eaten based on elapsed seconds (1 dot per second)
-    let dots_eaten = (elapsed_secs as usize).min(TOTAL_DOTS);
+    let dots_eaten = elapsed_secs as usize % TOTAL_DOTS;
     let remaining_dots = TOTAL_DOTS - dots_eaten;
     
     // Animated cat with moving mouth - more frames for smoother animation
@@ -30,34 +30,14 @@ fn generate_pacman_cat_animation(elapsed_secs: u64) -> String {
     };
     
     let remaining_dots_str = "●".repeat(remaining_dots);
-    
-    if remaining_dots == 0 {
-        format!("All dots eaten!")
-    } else {
-        format!("{}{}", cat, remaining_dots_str)
-    }
+    format!("{}{}", cat, remaining_dots_str)
 }
-
-/// Generate countdown dots that disappear one by one
-fn generate_countdown_dots(elapsed_secs: u64) -> String {
-    let remaining_seconds = PROGRAM_DURATION_SECS.saturating_sub(elapsed_secs);
-    let remaining_dots = remaining_seconds as usize;
-    let disappeared_dots = (PROGRAM_DURATION_SECS - remaining_seconds) as usize;
-    
-    let disappeared_spaces = " ".repeat(disappeared_dots);
-    let remaining_dots_str = "●".repeat(remaining_dots);
-    
-    format!("{}[{}] {}s remaining", disappeared_spaces, remaining_dots_str, remaining_seconds)
-}
-
-
 
 /// Configuration constants for smoothing and accuracy
 const POWER_SMOOTHING_ALPHA: f64 = 0.25; // Exponential moving average factor (optimized)
 const MIN_POWER_THRESHOLD: f64 = 0.05; // Minimum power in watts for calculations (more sensitive)
 const MAX_HISTORY_SIZE: usize = 300; // 5 minutes at 1s intervals
 const UPDATE_INTERVAL_SECS: u64 = 2; // Update every 2 seconds
-const PROGRAM_DURATION_SECS: u64 = 20; // Stop program after 20 seconds
 const MIN_SAMPLES_FOR_ESTIMATE: usize = 3; // Minimum samples before showing estimate
 const ROLLING_WINDOW_SIZE: usize = 10; // Rolling average window for ultra-smooth estimates
 const MIN_VALID_TEMP: f64 = 10.0; // Minimum valid temperature in Celsius
@@ -81,7 +61,7 @@ pub struct BatteryReading {
 pub struct BatteryInfo {
     pub status: String,
     pub capacity_percent: u8,
-    pub health_percent: f64,
+    pub health_percent: Option<f64>,
     pub cycles: Option<u32>,
     pub temperature_c: Option<f64>,
     pub voltage_v: Option<f64>,
@@ -143,7 +123,7 @@ impl TemperatureMonitor {
 
     /// Comprehensive sensor discovery with detailed logging
     fn discover_sensors(&mut self) {
-        println!("🔍 Discovering temperature sensors...");
+        eprintln!("🔍 Discovering temperature sensors...");
         
         // Discover CPU sensors from hwmon
         self.discover_cpu_sensors();
@@ -153,14 +133,14 @@ impl TemperatureMonitor {
         
         // Log discovery results
         if self.cpu_sensors.is_empty() && self.battery_sensors.is_empty() {
-            println!("⚠️  No temperature sensors found!");
+            eprintln!("⚠️  No temperature sensors found!");
         } else {
-            println!("✅ Temperature sensor discovery complete:");
+            eprintln!("✅ Temperature sensor discovery complete:");
             for sensor in &self.cpu_sensors {
-                println!("   CPU: {} ({})", sensor.name, sensor.path);
+                eprintln!("   CPU: {} ({})", sensor.name, sensor.path);
             }
             for sensor in &self.battery_sensors {
-                println!("   BAT: {} ({})", sensor.name, sensor.path);
+                eprintln!("   BAT: {} ({})", sensor.name, sensor.path);
             }
         }
     }
@@ -169,11 +149,11 @@ impl TemperatureMonitor {
     fn discover_cpu_sensors(&mut self) {
         let hwmon_path = Path::new("/sys/class/hwmon");
         if !hwmon_path.exists() {
-            println!("❌ /sys/class/hwmon not found - ensure you're running on Linux");
+            eprintln!("❌ /sys/class/hwmon not found - ensure you're running on Linux");
             return;
         }
 
-        println!("🔍 Scanning /sys/class/hwmon/ for temperature sensors...");
+        eprintln!("🔍 Scanning /sys/class/hwmon/ for temperature sensors...");
         
         if let Ok(entries) = fs::read_dir(hwmon_path) {
             let mut hwmon_dirs: Vec<_> = entries.filter_map(|e| e.ok()).collect();
@@ -182,17 +162,17 @@ impl TemperatureMonitor {
             for entry in hwmon_dirs {
                 if let Some(name) = entry.file_name().to_str() {
                     if name.starts_with("hwmon") {
-                        println!("🔍 Found hwmon directory: {}", entry.path().display());
+                        eprintln!("🔍 Found hwmon directory: {}", entry.path().display());
                         self.scan_hwmon_device(&entry.path());
                     }
                 }
             }
         } else {
-            println!("❌ Failed to read /sys/class/hwmon directory");
+            eprintln!("❌ Failed to read /sys/class/hwmon directory");
         }
 
         if self.cpu_sensors.is_empty() {
-            println!("⚠️  No CPU temperature sensors found in /sys/class/hwmon/");
+            eprintln!("⚠️  No CPU temperature sensors found in /sys/class/hwmon/");
         } else {
             // Sort CPU sensors by preference: coretemp > k10temp > others
             self.cpu_sensors.sort_by(|a, b| {
@@ -213,9 +193,9 @@ impl TemperatureMonitor {
                 priority_a.cmp(&priority_b)
             });
             
-            println!("📊 CPU sensors sorted by priority:");
+            eprintln!("📊 CPU sensors sorted by priority:");
             for (i, sensor) in self.cpu_sensors.iter().enumerate() {
-                println!("   {}. {} [{}]", i+1, sensor.name, sensor.path);
+                eprintln!("   {}. {} [{}]", i+1, sensor.name, sensor.path);
             }
         }
     }
@@ -227,16 +207,16 @@ impl TemperatureMonitor {
         let device_name = match fs::read_to_string(&name_path) {
             Ok(name) => name.trim().to_string(),
             Err(e) => {
-                println!("❌ Cannot read name from {}: {}", name_path.display(), e);
+                eprintln!("❌ Cannot read name from {}: {}", name_path.display(), e);
                 return;
             }
         };
 
-        println!("🔍 Scanning hwmon device: '{}' at {}", device_name, hwmon_path.display());
+        eprintln!("🔍 Scanning hwmon device: '{}' at {}", device_name, hwmon_path.display());
 
         // Skip virtual/invalid sensors with explicit logging
         if device_name == "acpitz" || device_name.contains("virtual") {
-            println!("🚫 Skipping virtual/ACPI sensor: '{}' (not a real temperature sensor)", device_name);
+            eprintln!("🚫 Skipping virtual/ACPI sensor: '{}' (not a real temperature sensor)", device_name);
             return;
         }
 
@@ -257,11 +237,11 @@ impl TemperatureMonitor {
             }
             
             if found_temp_inputs.is_empty() {
-                println!("   ❌ No temp*_input files found in {}", hwmon_path.display());
+                eprintln!("   ❌ No temp*_input files found in {}", hwmon_path.display());
                 return;
             }
             
-            println!("   📊 Found temp inputs: {:?}", found_temp_inputs);
+            eprintln!("   📊 Found temp inputs: {:?}", found_temp_inputs);
             
             for temp_input in found_temp_inputs {
                 // Extract temp number (e.g., temp1_input -> 1)
@@ -273,11 +253,11 @@ impl TemperatureMonitor {
                     let label = match fs::read_to_string(&label_path) {
                         Ok(l) => {
                             let label_str = l.trim().to_string();
-                            println!("   🏷️  temp{}_label = '{}'", temp_num, label_str);
+                            eprintln!("   🏷️  temp{}_label = '{}'", temp_num, label_str);
                             Some(label_str)
                         }
                         Err(_) => {
-                            println!("   ❌ No temp{}_label file (using temp{})", temp_num, temp_num);
+                            eprintln!("   ❌ No temp{}_label file (using temp{})", temp_num, temp_num);
                             None
                         }
                     };
@@ -292,35 +272,35 @@ impl TemperatureMonitor {
                         };
                         
                         // Test if we can actually read from this sensor
-                        println!("   🧪 Testing sensor: {} -> {}", sensor.name, sensor.path);
+                        eprintln!("   🧪 Testing sensor: {} -> {}", sensor.name, sensor.path);
                         match self.read_temperature_from_path(&sensor.path) {
                             Some(raw_temp) => {
                                 let temp_celsius = raw_temp / 1000.0; // Convert millidegrees to Celsius
                                 if self.is_valid_temperature(temp_celsius) {
-                                    println!("   ✅ VALID CPU sensor: {} = {:.1}°C (raw: {})", sensor.name, temp_celsius, raw_temp);
+                                    eprintln!("   ✅ VALID CPU sensor: {} = {:.1}°C (raw: {})", sensor.name, temp_celsius, raw_temp);
                                     self.cpu_sensors.push(sensor);
                                 } else {
-                                    println!("   🚫 INVALID temperature from {}: {:.1}°C (outside {}-{}°C range)", 
+                                    eprintln!("   🚫 INVALID temperature from {}: {:.1}°C (outside {}-{}°C range)", 
                                         sensor.name, temp_celsius, MIN_VALID_TEMP, MAX_VALID_TEMP);
                                 }
                             }
                             None => {
-                                println!("   ❌ Cannot read from sensor: {} (file: {})", sensor.name, sensor.path);
+                                eprintln!("   ❌ Cannot read from sensor: {} (file: {})", sensor.name, sensor.path);
                             }
                         }
                     } else {
-                        println!("   🚫 Skipping temp{}: '{}' sensor '{}' with label '{:?}' (not a main CPU sensor)", 
+                        eprintln!("   🚫 Skipping temp{}: '{}' sensor '{}' with label '{:?}' (not a main CPU sensor)", 
                             temp_num, device_name, temp_input, label);
                     }
                 }
             }
         } else {
-            println!("   ❌ Cannot read directory contents of {}", hwmon_path.display());
+            eprintln!("   ❌ Cannot read directory contents of {}", hwmon_path.display());
         }
     }
 
     fn is_cpu_temp_sensor(&self, device_name: &str, label: &Option<String>) -> bool {
-        println!("   🔍 Checking if '{}' with label '{:?}' is a CPU sensor", device_name, label);
+        eprintln!("   🔍 Checking if '{}' with label '{:?}' is a CPU sensor", device_name, label);
         
         // Check device name first
         match device_name {
@@ -332,11 +312,11 @@ impl TemperatureMonitor {
                     let is_package = label_lower.contains("package") || 
                                    label_lower == "package id 0" ||
                                    label_lower.contains("package id");
-                    println!("   📊 coretemp label '{}' -> package sensor: {}", label_str, is_package);
+                    eprintln!("   📊 coretemp label '{}' -> package sensor: {}", label_str, is_package);
                     is_package
                 } else {
                     // If no label, assume temp1 is the main package sensor for coretemp
-                    println!("   📊 coretemp with no label -> assuming main package sensor");
+                    eprintln!("   📊 coretemp with no label -> assuming main package sensor");
                     true
                 }
             }
@@ -349,11 +329,11 @@ impl TemperatureMonitor {
                                 label_lower.contains("tdie") ||
                                 label_lower == "tctl" ||
                                 label_lower == "tdie";
-                    println!("   📊 k10temp label '{}' -> main sensor: {}", label_str, is_main);
+                    eprintln!("   📊 k10temp label '{}' -> main sensor: {}", label_str, is_main);
                     is_main
                 } else {
                     // If no label, assume temp1 is the main sensor for k10temp
-                    println!("   📊 k10temp with no label -> assuming main sensor");
+                    eprintln!("   📊 k10temp with no label -> assuming main sensor");
                     true
                 }
             }
@@ -364,10 +344,10 @@ impl TemperatureMonitor {
                     let is_main = label_lower.contains("tctl") || 
                                 label_lower.contains("tdie") ||
                                 label_lower.contains("die");
-                    println!("   📊 zenpower label '{}' -> main sensor: {}", label_str, is_main);
+                    eprintln!("   📊 zenpower label '{}' -> main sensor: {}", label_str, is_main);
                     is_main
                 } else {
-                    println!("   📊 zenpower with no label -> assuming main sensor");
+                    eprintln!("   📊 zenpower with no label -> assuming main sensor");
                     true
                 }
             }
@@ -375,15 +355,15 @@ impl TemperatureMonitor {
                 // AMD GPU temperature - only if specifically requested
                 if let Some(ref label_str) = label {
                     let is_gpu = label_str.to_lowercase().contains("edge");
-                    println!("   📊 amdgpu label '{}' -> GPU edge sensor: {}", label_str, is_gpu);
+                    eprintln!("   📊 amdgpu label '{}' -> GPU edge sensor: {}", label_str, is_gpu);
                     is_gpu
                 } else {
-                    println!("   🚫 amdgpu with no label -> skipping");
+                    eprintln!("   🚫 amdgpu with no label -> skipping");
                     false
                 }
             }
             _ => {
-                println!("   🚫 Unknown device type '{}' -> skipping", device_name);
+                eprintln!("   🚫 Unknown device type '{}' -> skipping", device_name);
                 false
             }
         }
@@ -391,11 +371,11 @@ impl TemperatureMonitor {
 
     /// Discover battery temperature sensors
     fn discover_battery_sensors(&mut self) {
-        println!("🔍 Scanning for battery temperature sensors...");
+        eprintln!("🔍 Scanning for battery temperature sensors...");
         
         // Method 1: Direct battery power supply sensors
         let power_supply_path = Path::new("/sys/class/power_supply");
-        println!("🔍 Checking /sys/class/power_supply/ for battery temp sensors...");
+        eprintln!("🔍 Checking /sys/class/power_supply/ for battery temp sensors...");
         
         if let Ok(entries) = fs::read_dir(power_supply_path) {
             let mut power_entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
@@ -406,11 +386,11 @@ impl TemperatureMonitor {
                 let name_str = name.to_string_lossy();
                 
                 if name_str.starts_with("BAT") || name_str.starts_with("battery") {
-                    println!("🔍 Found battery device: {}", name_str);
+                    eprintln!("🔍 Found battery device: {}", name_str);
                     let temp_path = entry.path().join("temp");
                     
                     if temp_path.exists() {
-                        println!("   📊 Found temp file: {}", temp_path.display());
+                        eprintln!("   📊 Found temp file: {}", temp_path.display());
                         let sensor = TemperatureSensor {
                             sensor_type: "battery".to_string(),
                             path: temp_path.to_string_lossy().to_string(),
@@ -419,38 +399,38 @@ impl TemperatureMonitor {
                         };
                         
                         // Test the sensor
-                        println!("   🧪 Testing battery sensor: {} -> {}", sensor.name, sensor.path);
+                        eprintln!("   🧪 Testing battery sensor: {} -> {}", sensor.name, sensor.path);
                         match self.read_temperature_from_path(&sensor.path) {
                             Some(raw_temp) => {
                                 let normalized_temp = self.normalize_battery_temperature(raw_temp);
-                                println!("   📊 Raw temp: {}, normalized: {:.1}°C", raw_temp, normalized_temp);
+                                eprintln!("   📊 Raw temp: {}, normalized: {:.1}°C", raw_temp, normalized_temp);
                                 
                                 if self.is_valid_temperature(normalized_temp) {
-                                    println!("   ✅ VALID battery sensor: {} = {:.1}°C", sensor.name, normalized_temp);
+                                    eprintln!("   ✅ VALID battery sensor: {} = {:.1}°C", sensor.name, normalized_temp);
                                     self.battery_sensors.push(sensor);
                                 } else {
-                                    println!("   🚫 INVALID battery temperature: {:.1}°C (outside {}-{}°C range)", 
+                                    eprintln!("   🚫 INVALID battery temperature: {:.1}°C (outside {}-{}°C range)", 
                                         normalized_temp, MIN_VALID_TEMP, MAX_VALID_TEMP);
                                 }
                             }
                             None => {
-                                println!("   ❌ Cannot read from battery sensor: {}", sensor.path);
+                                eprintln!("   ❌ Cannot read from battery sensor: {}", sensor.path);
                             }
                         }
                     } else {
-                        println!("   ❌ No temp file found for battery {}", name_str);
+                        eprintln!("   ❌ No temp file found for battery {}", name_str);
                     }
                 } else {
-                    println!("🚫 Skipping non-battery device: {}", name_str);
+                    eprintln!("🚫 Skipping non-battery device: {}", name_str);
                 }
             }
         } else {
-            println!("❌ Cannot read /sys/class/power_supply directory");
+            eprintln!("❌ Cannot read /sys/class/power_supply directory");
         }
 
         // Method 2: Thermal zones with type=battery
         let thermal_path = Path::new("/sys/class/thermal");
-        println!("🔍 Checking /sys/class/thermal/ for battery thermal zones...");
+        eprintln!("🔍 Checking /sys/class/thermal/ for battery thermal zones...");
         
         if let Ok(entries) = fs::read_dir(thermal_path) {
             let mut thermal_entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
@@ -465,12 +445,12 @@ impl TemperatureMonitor {
                     match fs::read_to_string(&type_path) {
                         Ok(zone_type_raw) => {
                             let zone_type = zone_type_raw.trim();
-                            println!("🔍 thermal_zone {} type: '{}'", name_str, zone_type);
+                            eprintln!("🔍 thermal_zone {} type: '{}'", name_str, zone_type);
                             
                             if zone_type == "battery" {
                                 let temp_path = entry.path().join("temp");
                                 if temp_path.exists() {
-                                    println!("   📊 Found battery thermal zone temp file: {}", temp_path.display());
+                                    eprintln!("   📊 Found battery thermal zone temp file: {}", temp_path.display());
                                     let sensor = TemperatureSensor {
                                         sensor_type: "thermal_zone".to_string(),
                                         path: temp_path.to_string_lossy().to_string(),
@@ -478,46 +458,46 @@ impl TemperatureMonitor {
                                         name: format!("Battery Thermal {}", name_str),
                                     };
                                     
-                                    println!("   🧪 Testing thermal zone sensor: {} -> {}", sensor.name, sensor.path);
+                                    eprintln!("   🧪 Testing thermal zone sensor: {} -> {}", sensor.name, sensor.path);
                                     match self.read_temperature_from_path(&sensor.path) {
                                         Some(raw_temp) => {
                                             let normalized_temp = self.normalize_battery_temperature(raw_temp);
-                                            println!("   📊 Raw temp: {}, normalized: {:.1}°C", raw_temp, normalized_temp);
+                                            eprintln!("   📊 Raw temp: {}, normalized: {:.1}°C", raw_temp, normalized_temp);
                                             
                                             if self.is_valid_temperature(normalized_temp) {
-                                                println!("   ✅ VALID battery thermal zone: {} = {:.1}°C", sensor.name, normalized_temp);
+                                                eprintln!("   ✅ VALID battery thermal zone: {} = {:.1}°C", sensor.name, normalized_temp);
                                                 self.battery_sensors.push(sensor);
                                             } else {
-                                                println!("   🚫 INVALID thermal zone temperature: {:.1}°C", normalized_temp);
+                                                eprintln!("   🚫 INVALID thermal zone temperature: {:.1}°C", normalized_temp);
                                             }
                                         }
                                         None => {
-                                            println!("   ❌ Cannot read from thermal zone: {}", sensor.path);
+                                            eprintln!("   ❌ Cannot read from thermal zone: {}", sensor.path);
                                         }
                                     }
                                 } else {
-                                    println!("   ❌ No temp file in thermal zone {}", name_str);
+                                    eprintln!("   ❌ No temp file in thermal zone {}", name_str);
                                 }
                             } else {
-                                println!("   🚫 Skipping thermal zone {} (type: '{}')", name_str, zone_type);
+                                eprintln!("   🚫 Skipping thermal zone {} (type: '{}')", name_str, zone_type);
                             }
                         }
                         Err(e) => {
-                            println!("   ❌ Cannot read type from {}: {}", type_path.display(), e);
+                            eprintln!("   ❌ Cannot read type from {}: {}", type_path.display(), e);
                         }
                     }
                 }
             }
         } else {
-            println!("❌ Cannot read /sys/class/thermal directory");
+            eprintln!("❌ Cannot read /sys/class/thermal directory");
         }
         
         if self.battery_sensors.is_empty() {
-            println!("⚠️  No battery temperature sensors found");
+            eprintln!("⚠️  No battery temperature sensors found");
         } else {
-            println!("📊 Found {} battery sensor(s):", self.battery_sensors.len());
+            eprintln!("📊 Found {} battery sensor(s):", self.battery_sensors.len());
             for (i, sensor) in self.battery_sensors.iter().enumerate() {
-                println!("   {}. {} [{}]", i+1, sensor.name, sensor.path);
+                eprintln!("   {}. {} [{}]", i+1, sensor.name, sensor.path);
             }
         }
     }
@@ -534,16 +514,16 @@ impl TemperatureMonitor {
         if raw_value > 1000.0 {
             // Millidegrees Celsius - divide by 1000
             let normalized = raw_value / 1000.0;
-            println!("   🔄 Normalized battery temp: {} (millidegrees) -> {:.1}°C", raw_value, normalized);
+            eprintln!("   🔄 Normalized battery temp: {} (millidegrees) -> {:.1}°C", raw_value, normalized);
             normalized
         } else if raw_value > 200.0 {
             // Decidegrees Celsius - divide by 10
             let normalized = raw_value / 10.0;
-            println!("   🔄 Normalized battery temp: {} (decidegrees) -> {:.1}°C", raw_value, normalized);
+            eprintln!("   🔄 Normalized battery temp: {} (decidegrees) -> {:.1}°C", raw_value, normalized);
             normalized
         } else {
             // Already in Celsius
-            println!("   ✅ Battery temp already in Celsius: {:.1}°C", raw_value);
+            eprintln!("   ✅ Battery temp already in Celsius: {:.1}°C", raw_value);
             raw_value
         }
     }
@@ -917,15 +897,15 @@ impl BatteryMonitor {
 
         // Calculate health
         let health_percent = match (energy_full_wh, self.read_as_number::<f64>("energy_full_design").map(|e| e / 1_000_000.0)) {
-            (Some(full), Some(design)) if design > 0.0 => (full / design) * 100.0,
+            (Some(full), Some(design)) if design > 0.0 => Some((full / design) * 100.0),
             _ => {
                 // Fallback to charge-based calculation
                 match (
                     self.read_as_number::<f64>("charge_full"),
                     self.read_as_number::<f64>("charge_full_design")
                 ) {
-                    (Some(full), Some(design)) if design > 0.0 => (full / design) * 100.0,
-            _ => 0.0,
+                    (Some(full), Some(design)) if design > 0.0 => Some((full / design) * 100.0),
+            _ => None,
                 }
             }
         };
@@ -1251,7 +1231,7 @@ pub fn find_batteries() -> Vec<String> {
 fn main() {
     let matches = Command::new("batfi")
         .version("2.0.0")
-        .author("Your Name <your.email@example.com>")
+        .author("Eswar & Shyam")
         .about("Advanced battery monitoring tool with accurate time estimation")
         .arg(
             Arg::new("json")
@@ -1304,15 +1284,11 @@ fn main() {
     if !json_output && !run_once {
         println!("🔋 Starting Batfi v2.0...");
     println!("   Found battery: {}", battery_name);
-        println!("   Will run for {} seconds with {}s updates", PROGRAM_DURATION_SECS, UPDATE_INTERVAL_SECS);
-        println!("   🐱 Watch the cat eat {} dots!", TOTAL_DOTS);
-        println!("   Pac-Cat Progress: {}", "●".repeat(TOTAL_DOTS));
         thread::sleep(Duration::from_millis(1000));
     }
 
     // Record start time for auto-stop
     let start_time = SystemTime::now();
-    let mut update_count = 0;
 
     // Main monitoring loop with auto-stop
     loop {
@@ -1321,18 +1297,8 @@ fn main() {
                 if json_output {
                     println!("{}", monitor.to_json(&info));
                 } else {
-                    update_count += 1;
                     let elapsed = start_time.elapsed().unwrap().as_secs();
-                    
-                    // Show Pac-Man cat animation and countdown
-                    let animation = generate_pacman_cat_animation(elapsed);
-                    let countdown = generate_countdown_dots(elapsed);
-                    println!("🔋 Update #{} ({}s elapsed)", update_count, elapsed);
-                    println!("🐱 Pac-Cat: {}", animation);
-                    println!("⏰ Countdown: {}", countdown);
-                    println!();
-                    
-                monitor.display_battery_info(&info, elapsed);
+                    monitor.display_battery_info(&info, elapsed);
                 }
             }
             None => {
@@ -1348,29 +1314,6 @@ fn main() {
 
         if run_once {
             break;
-        }
-
-        // Check if we should stop (20 seconds elapsed)
-        let elapsed = start_time.elapsed().unwrap().as_secs();
-        if elapsed >= PROGRAM_DURATION_SECS {
-            println!("⏰ Program completed after {} seconds", elapsed);
-            println!("\nPress Enter to exit...");
-            // Run the curl command to get ASCII art immediately
-            use std::io;
-            use std::process::Command;
-            
-            let mut input = String::new();
-            io::stdin().read_line(&mut input).unwrap();
-            
-            let status = Command::new("curl")
-                .arg("ascii.live/rick")
-                .status()
-                .expect("Failed to run curl");
-            
-            if !status.success() {
-                eprintln!("Error: curl command failed.");
-            }
-            
         }
 
         // Wait before next update
